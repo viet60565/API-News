@@ -1,0 +1,75 @@
+name: apinews-th2
+
+services:
+  newsdb:
+    image: postgres:16
+    container_name: apinews_th2_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-news_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.example to .env and set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-newsdb}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - apinews_th2_pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  superset:
+    build:
+      context: .
+      dockerfile: Dockerfile.superset
+    container_name: apinews_th2_superset
+    command: ["/bin/sh", "-c", "superset db upgrade && superset run -h 0.0.0.0 -p 8088"]
+    environment: &superset_environment
+      SUPERSET_CONFIG_PATH: /app/superset_config.py
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?Set SUPERSET_SECRET_KEY in .env}
+      GUEST_TOKEN_JWT_SECRET: ${GUEST_TOKEN_JWT_SECRET:?Set GUEST_TOKEN_JWT_SECRET in .env}
+      MCP_DEV_USERNAME: ${MCP_DEV_USERNAME:-admin}
+    ports:
+      - "127.0.0.1:8089:8088"
+    volumes:
+      - apinews_th2_superset_home:/app/superset_home
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.superset
+    container_name: apinews_th2_mcp
+    command: ["superset", "mcp", "run", "--host", "0.0.0.0", "--port", "5008"]
+    environment: *superset_environment
+    ports:
+      - "127.0.0.1:5008:5008"
+    volumes:
+      - apinews_th2_superset_home:/app/superset_home
+    depends_on:
+      superset:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "import socket; s=socket.create_connection(('127.0.0.1', 5008), timeout=2); s.close()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    
+
+volumes:
+  apinews_th2_pgdata:
+    name: apinews_th2_pgdata
+  apinews_th2_superset_home:
+    name: apinews_th2_superset_home

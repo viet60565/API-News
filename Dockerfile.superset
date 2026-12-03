@@ -1,0 +1,14 @@
+FROM apache/superset:6.1.0
+
+USER root
+
+RUN uv pip install --python /app/.venv/bin/python \
+    "fastmcp>=3.1.0,<4.0" \
+    psycopg2-binary \
+    && /app/.venv/bin/python -c "import fastmcp, psycopg2; print('fastmcp and psycopg2 OK')"
+
+COPY superset_config.py /app/superset_config.py
+
+ENV SUPERSET_CONFIG_PATH=/app/superset_config.py
+
+USER superset
